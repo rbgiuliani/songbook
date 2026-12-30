@@ -1,0 +1,5 @@
+*.songs
+*.backup
+*.onsong
+*ongs*.json
+Songbook backup*
