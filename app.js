@@ -58,35 +58,59 @@
   const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', num = (x, a, b) => Number.isFinite(+x) ? clamp(+x, a, b) : 0;
   function clean(s) {
     if (!s || typeof s !== 'object' || typeof s.text !== 'string') return null;
-    const shapes = {}; Object.entries(s.shapes || {}).slice(0, 80).forEach(([k, f]) => { if (M.isChord(k) && Array.isArray(f) && f.length === 6 && f.every(x => Number.isInteger(x) && x >= -1 && x < 25)) shapes[k] = f; });
+    const shapes = {}; Object.entries(s.shapes || {}).slice(0, 80).forEach(([k, f]) => { if (typeof f === 'string' && /^[x\d]{6}$/i.test(f)) f = [...f].map(x => /x/i.test(x) ? -1 : +x); if (M.isChord(k) && Array.isArray(f) && f.length === 6 && f.every(x => Number.isInteger(x) && x >= -1 && x < 25)) shapes[k] = f; });
     return { id: str(s.id, 80) || uid(), title: str(s.title, 200).trim() || 'Untitled', artist: str(s.artist, 200).trim(), key: /^[A-G][#b]?m?$/.test(s.key) ? s.key : '', capo: Math.round(num(s.capo, 0, 11)), length: num(s.length, 0, 3600), tempo: Math.round(num(s.tempo, 0, 400)), tr: Math.round(num(s.tr, -11, 11)), fav: !!s.fav, lists: Array.isArray(s.lists) ? s.lists.map(x => str(x, 60).trim()).filter(Boolean).slice(0, 30) : [], notes: str(s.notes, 20000), shapes, text: s.text.slice(0, 200000), played: num(s.played, 0, 4e12), updated: num(s.updated, 0, 4e12) || Date.now() };
   }
   function fromText(t, name) { const h = M.readHeader(t), x = M.readShapes(h.text); return clean({ title: h.title || name, artist: h.artist, key: h.key, capo: h.capo || x.capo || 0, tempo: h.tempo, shapes: x.shapes, text: x.text }); }
+  /* a copied song block, with or without other text around it; null when it's ordinary text */
+  function fromBlock(t) {
+    const a = t.indexOf('{'), z = t.lastIndexOf('}');
+    if (a < 0 || !/["“]\s*(songs|text|app)\s*["”]\s*:/.test(t)) return null;
+    const cut = z > a ? t.slice(a, z + 1) : ''; let j;
+    try { j = JSON.parse(cut); } catch (e) { try { j = JSON.parse(cut.replace(/[“”]/g, '"')); } catch (e2) { throw new Error('incomplete'); } }
+    const got = (Array.isArray(j.songs) ? j.songs : [j]).map(clean).filter(Boolean); if (!got.length) throw new Error('incomplete'); return got;
+  }
+  async function addSongs(got) {
+    const n = { add: 0, upd: 0, same: 0 };
+    const w = got.filter(s => { const o = mem.get(s.id); if (!o) { n.add++; return true; } if (s.updated > o.updated) { n.upd++; return true; } n.same++; return false; });
+    if (w.length) await put(w); return n;
+  }
+  const tell = (n, fail) => toast([n.add && n.add + (n.add === 1 ? ' song added' : ' songs added'), n.upd && n.upd + ' updated', n.same && n.same + ' already here', fail && fail + (fail === 1 ? ' file couldn’t be read' : ' files couldn’t be read')].filter(Boolean).join(', ') + '.');
+  async function addBlock(got) {
+    const n = await addSongs(got); if (n.add + n.upd) setting('unsaved', (setting('unsaved') || 0) + n.add + n.upd);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+    drawList(); if (got.length === 1) location.hash = 's=' + encodeURIComponent(got[0].id); tell(n);
+  }
+  const BROKEN = 'Part of that song is missing. Copy the whole block and paste again.';
+  async function pasteSong() {
+    let t = ''; shutSheet();
+    try { t = await navigator.clipboard.readText(); } catch (e) { }
+    if (!t.trim()) { editor(null); toast('Paste the song into the large box, then tap Save.'); return; }
+    let got; try { got = fromBlock(t); } catch (e) { toast(BROKEN); return; }
+    if (got) await addBlock(got); else editor(null, t);
+  }
   async function openFiles(files) {
-    let add = 0, upd = 0, same = 0, fail = 0;
+    const n = { add: 0, upd: 0, same: 0 }; let fail = 0;
     for (const f of files) {
       try {
         const buf = await f.arrayBuffer(), u = new Uint8Array(buf);
         if (u[0] === 80 && u[1] === 75) { fail++; continue; }
         const t = new TextDecoder(u[0] === 255 && u[1] === 254 ? 'utf-16le' : u[0] === 254 && u[1] === 255 ? 'utf-16be' : 'utf-8').decode(buf);
-        let got;
-        if (/^\s*\{\s*"/.test(t)) { const j = JSON.parse(t); if (!Array.isArray(j.songs)) throw 0; got = j.songs.map(clean).filter(Boolean); }
-        else if (/[\x00-\x08]/.test(t) || !t.trim()) throw 0; else got = [fromText(t, f.name.replace(/\.[^.]+$/, ''))];
-        const w = got.filter(s => { const o = mem.get(s.id); if (!o) { add++; return true; } if (s.updated > o.updated) { upd++; return true; } same++; return false; });
-        if (w.length) await put(w);
-        if (/^\s*\{/.test(t) && mem.size === got.length) { setting('backup', Date.now()); setting('unsaved', 0); }
+        if (/[\x00-\x08]/.test(t) || !t.trim()) throw 0;
+        const block = fromBlock(t), got = block || [fromText(t, f.name.replace(/\.[^.]+$/, ''))], r = await addSongs(got);
+        n.add += r.add; n.upd += r.upd; n.same += r.same;
+        if (block && mem.size === got.length) { setting('backup', Date.now()); setting('unsaved', 0); }
       } catch (e) { fail++; }
     }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
-    drawList();
-    toast([add && add + (add === 1 ? ' song added' : ' songs added'), upd && upd + ' updated', same && same + ' already here', fail && fail + (fail === 1 ? ' file couldn’t be read' : ' files couldn’t be read')].filter(Boolean).join(', ') + '.');
+    drawList(); tell(n, fail);
   }
   $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; shutSheet(); if (f.length) openFiles(f); };
   function sheet(title, fill) { shut(); const s = $('sheet'); s.textContent = ''; const t = el('div', 'top'), b = el('button', '', 'Done'); b.onclick = shutSheet; t.append(el('b', '', title), b); s.append(t); fill(s); s.hidden = false; s.scrollTop = 0; s.dataset.t = title; }
   const shutSheet = () => { $('sheet').hidden = true; $('sheet').dataset.t = ''; };
   const swap = (t, f) => $('sheet').dataset.t === t ? shutSheet() : sheet(t, f);
   const stack = (s, items) => { const d = el('div', 'stack'); items.forEach(([n, f, c]) => { const b = el('button', c || '', n); b.onclick = f; d.append(b); }); s.append(d); };
-  $('add').onclick = () => swap('Add a song', s => stack(s, [['Paste or type a song', () => { shutSheet(); editor(null); }], ['Open a song file', () => $('file').click()]]));
+  $('add').onclick = () => swap('Add a song', s => stack(s, [['Paste a song', pasteSong, 'main'], ['Type a song', () => { shutSheet(); editor(null); }], ['Open a song file', () => $('file').click()]]));
   $('more').onclick = () => swap('Backup', s => {
     const last = setting('backup'); s.append(el('p', '', 'Your songs are stored only on this device. Deleting the app icon can delete them, so keep a recent backup in Files or iCloud Drive.'), el('small', '', last ? 'Last backup: ' + new Date(last).toLocaleDateString() : 'No backup made yet.'));
     stack(s, [['Back up all songs', backup, 'main'], ['Restore from a backup', () => $('file').click()], [document.documentElement.dataset.theme === 'dark' ? 'Use light screen' : 'Use dark screen', () => { theme(); shutSheet(); }]]);
@@ -95,21 +119,22 @@
   ['input', 'search'].forEach(e => $('q').addEventListener(e, drawList)); $('sort').value = setting('sort') || 'title'; $('sort').onchange = () => { setting('sort', $('sort').value); drawList(); };
 
   /* ---------- editor ---------- */
-  function editor(s) {
+  function editor(s, pasted) {
     const E = $('edit'); E.textContent = ''; const h = el('header'), x = el('button', '', 'Cancel'), sv = el('button', 'main', 'Save'), f = el('form');
     h.append(x, el('div', 'ti'), sv); h.children[1].append(el('b', '', s ? 'Edit song' : 'New song'));
     const fld = (id, n, v, wide, area, ph) => { const l = el('label', wide ? 'wide' : '', n), i = el(area ? 'textarea' : 'input'); i.id = id; i.value = v || ''; if (ph) i.placeholder = ph; if (area) { i.spellcheck = false; i.setAttribute('autocapitalize', 'off'); i.setAttribute('autocorrect', 'off'); } l.append(i); f.append(l); return i; };
-    const o = s || {}, T = fld('fTitle', 'Title', o.title, 0, 0, s ? '' : 'Taken from the first line if empty'), A = fld('fArtist', 'Artist', o.artist), C = fld('fCapo', 'Capo fret', o.capo || ''), L = fld('fLen', 'Length, like 3:25', o.length ? fm(o.length) : ''), B = fld('fTempo', 'Tempo, beats per minute', o.tempo || ''), G = fld('fLists', 'Lists, separated by commas', (o.lists || []).join(', ')), X = fld('fText', 'Chords and words. Put each line of chords above its words.', o.text, 1, 1), N = fld('fNotes', 'Notes: strumming, links, reminders', o.notes, 1, 1);
+    const o = s || {}, T = fld('fTitle', 'Title', o.title, 0, 0, s ? '' : 'Taken from the first line if empty'), A = fld('fArtist', 'Artist', o.artist), C = fld('fCapo', 'Capo fret', o.capo || ''), L = fld('fLen', 'Length, like 3:25', o.length ? fm(o.length) : ''), B = fld('fTempo', 'Tempo, beats per minute', o.tempo || ''), G = fld('fLists', 'Lists, separated by commas', (o.lists || []).join(', ')), X = fld('fText', 'Chords and words. Put each line of chords above its words.', s ? o.text : pasted, 1, 1), N = fld('fNotes', 'Notes: strumming, links, reminders', o.notes, 1, 1);
     C.inputMode = B.inputMode = 'numeric';
     if (s) { const d = el('button', 'wide warn', 'Delete this song'); d.type = 'button'; let sure = false; d.onclick = async () => { if (!sure) { sure = true; d.textContent = 'Tap again to delete for good'; return; } await tx('readwrite', q => q.delete(s.id)); mem.delete(s.id); setting('unsaved', (setting('unsaved') || 0) + 1); E.hidden = true; cur = null; location.hash = ''; route(); toast('Song deleted.'); }; f.append(d); }
     const go = async () => {
       if (!X.value.trim()) { toast('Add the chords and words first.'); X.focus(); return; }
+      if (!s) { let got; try { got = fromBlock(X.value); } catch (e) { toast(BROKEN); return; } if (got) { E.hidden = true; await addBlock(got); return; } }
       const m = /^\s*(\d+)(?::(\d{1,2}))?\s*$/.exec(L.value), len = m ? (m[2] !== undefined ? +m[1] * 60 + +m[2] : +m[1]) : 0;
       let base = s ? Object.assign({}, s, { text: X.value.replace(/\s+$/, '') }) : fromText(X.value, '');
       base = clean(Object.assign(base, { title: T.value.trim() || base.title, artist: A.value.trim() || (s ? '' : base.artist), capo: C.value.trim() ? C.value : s ? 0 : base.capo, length: len, tempo: B.value.trim() ? B.value : s ? 0 : base.tempo, lists: G.value.split(','), notes: N.value.trim(), updated: Date.now() }));
       await put([base], true); E.hidden = true; cur = null; const hs = 's=' + encodeURIComponent(base.id); if (location.hash.slice(1) === hs) route(); else location.hash = hs;
     };
-    f.onsubmit = e => { e.preventDefault(); go(); }; sv.onclick = go; x.onclick = () => { E.hidden = true; }; E.append(h, f); E.hidden = false; if (!s) X.focus();
+    f.onsubmit = e => { e.preventDefault(); go(); }; sv.onclick = go; x.onclick = () => { E.hidden = true; }; E.append(h, f); E.hidden = false; if (!s && !pasted) X.focus();
   }
 
   /* ---------- reader ---------- */
