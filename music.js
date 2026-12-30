@@ -138,11 +138,11 @@
 
   function parse(text) {
     const L = String(text || '').replace(/\r\n?/g, '\n').split('\n').map(expand), out = [];
-    let sec = null; const push = b => { if (!sec) out.push(sec = { h: '', rep: 1, b: [] }); sec.b.push(b); };
+    let sec = null, blank = false; const push = b => { if (!sec) out.push(sec = { h: '', rep: 1, b: [] }); if (blank && sec.b.length) b.gap = true; blank = false; sec.b.push(b); };
     const open = h => { out.push(sec = { h: h, rep: repeats(h), b: [] }); };
     const kind = L.map(l => !l.trim() ? 'blank' : isTab(l) ? 'tab' : 'x');
     for (let i = 0; i < L.length; i++) {
-      const l = L[i]; if (kind[i] === 'blank') continue;
+      const l = L[i]; if (kind[i] === 'blank') { blank = true; continue; }
       // ChordPro directives
       let m = /^\s*\{\s*(\w+)\s*:?\s*([^}]*)\}\s*$/.exec(l);
       if (m) { const k = m[1].toLowerCase(); if (/^(soc|start_of_chorus)$/.test(k)) open('Chorus'); else if (/^(sov|start_of_verse)$/.test(k)) open('Verse'); else if (/^(c|comment)$/.test(k)) open(m[2]); continue; }
@@ -193,6 +193,8 @@
       if (kind[i] === 'tab') { push({ k: 'tab', rows: [{ t: l }], ch: [], rep: 1 }); continue; }
       push({ k: 'ly', ch: [], t: l, rep: repeats(l) });
     }
+    // a file with an empty line after nearly every line has no verses to show
+    const all = out.flatMap(s => s.b), gaps = all.filter(b => b.gap); if (gaps.length > all.length * .4) gaps.forEach(b => delete b.gap);
     return out.filter(s => s.h || s.b.length);
   }
   const chordsOf = p => { const s = new Set(); p.forEach(x => x.b.forEach(b => (b.ch || []).forEach(c => c.c && s.add(c.c)))); return [...s]; };

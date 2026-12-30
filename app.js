@@ -154,10 +154,15 @@
   const mark = c => c.c ? btn(c) : el('span', 'c x', c.x);
   function lyric(b) {
     const d = el('div', 'ln'), T = b.t.padEnd(Math.max(b.t.length, ...b.ch.map(c => c.at + 1)));
-    if (!b.ch.length) { const s = el('span', 't', b.t.trim()); s.style.whiteSpace = 'pre-wrap'; d.append(s); return d; }
-    const re = /\S+|\s+/g, words = []; let m;
-    while ((m = re.exec(T))) { if (/\S/.test(m[0])) words.push([m.index, re.lastIndex]); else b.ch.filter(c => c.at >= m.index && c.at < re.lastIndex).forEach(c => words.push([c.at, c.at + 1])); }
-    words.forEach(([a, z]) => { const w = el('span', 'w'), cs = b.ch.filter(c => c.at >= a && c.at < z), cut = [...new Set([a, ...cs.map(c => c.at), z])]; for (let i = 0; i < cut.length - 1; i++) { const g = el('span', 's'), h = cs.find(c => c.at === cut[i]); g.append(h ? mark(h) : el('span', 'c', ''), el('span', 't', T.slice(cut[i], cut[i + 1]))); w.append(g); } d.append(w); });
+    if (!b.ch.length) { const s = el('span', 't solo', b.t.trim()); s.style.whiteSpace = 'pre-wrap'; d.append(s); return d; }
+    // a chord written one space early belongs to the word it touches
+    const ch = b.ch.map(c => /\s/.test(T[c.at]) && /\S/.test(T[c.at + 1] || ' ') && !b.ch.some(o => o.at === c.at + 1) ? Object.assign({}, c, { at: c.at + 1 }) : c);
+    const re = /\S+|\s+/g, words = []; let m, held = null;
+    while ((m = re.exec(T))) { if (/\S/.test(m[0])) words.push([m.index, re.lastIndex]); else ch.filter(c => c.at >= m.index && c.at < re.lastIndex).forEach(c => words.push([c.at, c.at + 1])); }
+    words.forEach(([a, z]) => { const w = el('span', 'w'), cs = ch.filter(c => c.at >= a && c.at < z), cut = [...new Set([a, ...cs.map(c => c.at), z])]; for (let i = 0; i < cut.length - 1; i++) { const g = el('span', 's'), h = cs.find(c => c.at === cut[i]); if (h) g.append(mark(h)); g.append(el('span', 't', T.slice(cut[i], cut[i + 1]))); w.append(g); }
+      // a chord after the last word stays on that word's line
+      if (a >= b.t.trimEnd().length && d.lastChild) { let k = d.lastChild; if (!k.classList.contains('keep')) { k = el('span', 'keep'); d.replaceChild(k, d.lastChild); k.append(held); } k.append(w); } else d.append(w);
+      held = w; });
     return d;
   }
   function draw() {
@@ -172,14 +177,34 @@
           d = el('div', 'tab'); d.dataset.w = Math.max(...b.rows.map(q => q.t.length));
           b.rows.forEach((q, i) => { if (i) d.append('\n'); if (!q.c) { d.append(q.t); return; } let p = 0; q.c.forEach(c => { if (c.at > p) d.append(' '.repeat(c.at - p)); const n = c.c ? tp(c.c) : c.x; d.append(mark(c)); p = Math.max(p, c.at) + n.length; }); });
         }
-        d.dataset.rep = b.rep * s.rep; x.append(d);
+        d.dataset.rep = b.rep * s.rep; if (b.gap) d.classList.add('gap'); x.append(d);
       });
       r.append(x);
     });
     const sound = cur.key ? M.transpose(cur.key, tr + (cur.capo || 0), cur.key) : '';
-    $('meta').textContent = [cur.artist, cur.capo ? 'Capo ' + cur.capo : '', sound && 'Key ' + sound].filter(Boolean).join(' · '); fit(); place();
+    $('meta').textContent = [cur.capo ? 'Capo ' + cur.capo : '', sound && 'Key ' + sound, cur.artist].filter(Boolean).join(' · '); fit(); place();
   }
-  function fit() { css(); const w = $('song').clientWidth - (innerWidth <= 560 ? 32 : 56); document.querySelectorAll('.tab').forEach(d => { d.style.fontSize = clamp(w / (d.dataset.w * .604), 10.5, size * .78) + 'px'; }); map = null; }
+  /* Chords hang over the words after them. Room is made only where two chords would meet. */
+  function hang() {
+    const clear = size * .5;
+    document.querySelectorAll('#song .ln').forEach(d => {
+      const cs = [...d.querySelectorAll('.s>.c')]; if (!cs.length) return;
+      d.querySelectorAll('.w').forEach(w => { w.style.marginLeft = ''; }); d.querySelectorAll('.s').forEach(s => { s.style.minWidth = ''; s.classList.remove('join'); });
+      cs.forEach((c, i) => {
+        let r = c.getBoundingClientRect(); const s = c.parentNode, edge = d.getBoundingClientRect().right;
+        if (r.right > edge + .5) { s.style.minWidth = r.width + 'px'; r = c.getBoundingClientRect(); }
+        const n = cs[i + 1]; if (!n) return; const q = n.getBoundingClientRect(); if (Math.abs(q.top - r.top) > 4) return;
+        const more = r.right + clear - q.left; if (more <= .5) return;
+        const w = n.closest('.w');
+        if (w !== s.parentNode) w.style.marginLeft = more + 'px'; else { const p = n.parentNode.previousSibling; p.style.minWidth = p.getBoundingClientRect().width + more + 'px'; if (more > size * .6) p.classList.add('join'); }
+      });
+      // a first row without chords gives back the empty chord space above it
+      const f = d.querySelector('.w'); d.classList.toggle('bare', cs[0].getBoundingClientRect().top - f.getBoundingClientRect().top > size * .8);
+    });
+  }
+  const lead = v => { document.documentElement.style.setProperty('--lead', v + 'em'); return v; };
+  let air = lead(setting('air') || .8);
+  function fit() { css(); hang(); const w = $('song').clientWidth - (innerWidth <= 560 ? 32 : 56); document.querySelectorAll('.tab').forEach(d => { d.style.fontSize = clamp(w / (d.dataset.w * .604), 10.5, size * .78) + 'px'; }); map = null; }
   /* time to position: a line marked "2x" is given twice the time */
   function build() { const o = $('song').getBoundingClientRect().top; let T = 0; map = [[0, 0]]; document.querySelectorAll('#song .ln,#song .tab').forEach(d => { const q = d.getBoundingClientRect(), a = q.top - o, b = q.bottom - o; if (map.length > 1) T += (a - map[map.length - 1][1]) * .35; map.push([T, a]); T += q.height * d.dataset.rep * (d.classList.contains('tab') ? .6 : 1); map.push([T, b]); }); if (T <= 0) { map = [[0, 0], [1, 1]]; } }
   const walk = (v, a, b) => { let i = 1; while (i < map.length - 1 && map[i][a] < v) i++; const p = map[i - 1], q = map[i], d = q[a] - p[a]; return d ? p[b] + (q[b] - p[b]) * clamp((v - p[a]) / d, 0, 1) : q[b]; };
@@ -227,6 +252,7 @@
   const onoff = (s, n, val, fn) => { const r = el('div', 'row'), b = el('button', '', val() ? 'Turn off' : 'Turn on'); b.onclick = () => { fn(); b.textContent = val() ? 'Turn off' : 'Turn on'; }; r.append(el('span', '', n), b); s.append(r); };
   $('bV').onclick = () => swap('View', s => {
     const z = d => { size = setting('size', clamp(size + d, 13, 44)); fit(); shut(); place(); }; step(s, 'Text size', () => size, () => z(-2), () => z(2));
+    const a = d => { air = setting('air', lead(clamp(+(air + d).toFixed(1), .2, 1.6))); map = null; shut(); place(); }; step(s, 'Line spacing', () => Math.round(air * 10), () => a(-.2), () => a(.2));
     const k = d => { tr = tr + d; if (tr > 11 || tr < -11) tr = 0; draw(); keep(); }; step(s, 'Transpose', () => (tr > 0 ? '+' : '') + tr, () => k(-1), () => k(1));
     const l = d => { const p = t / len; len = clamp(len + d, 30, 1200); t = p * len; guess = false; place(); keep(); }; const lo = step(s, 'Song length', () => (guess ? '~' : '') + fm(len), () => l(-5), () => l(5));
     let t0 = 0; const r = el('div', 'row'), b = el('button', '', 'Start'); b.onclick = () => { if (!t0) { t0 = Date.now(); b.textContent = 'Stop at the end'; toast('Start the recording now. Come back here and tap Stop when it ends.'); } else { const n = (Date.now() - t0) / 1000; t0 = 0; b.textContent = 'Start'; if (n < 30) { toast('That was under 30 seconds, so I kept the old length.'); return; } len = Math.round(n); guess = false; t = 0; lo.textContent = fm(len); place(); keep(); } }; r.append(el('span', '', 'Time a recording'), b); s.append(r);
