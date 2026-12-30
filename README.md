@@ -17,7 +17,7 @@ Install before adding songs. Safari and the Home Screen app keep separate storag
 - `music.js`: reads chord names, works out chord shapes, transposes and parses song text
 - `app.js`: song list, reader, editor, backup
 - `sw.js`: offline copy and updates
-- `tests/music.test.js`: run with `node tests/music.test.js`
+- `tests/`: `node tests/music.test.js` and `python3 tests/app_test.py`
 
 ## Release an update
 

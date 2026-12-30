@@ -3,3 +3,6 @@
 *.onsong
 *ongs*.json
 Songbook backup*
+__pycache__/
+*.block
+block*.json
