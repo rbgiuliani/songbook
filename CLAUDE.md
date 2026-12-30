@@ -24,7 +24,7 @@ Ricardo's own guitar song app for his iPad. Live at https://rbgiuliani.github.io
 1. `git fetch`, then change the code. Plain HTML, CSS and JavaScript; no build step.
 2. Raise `VERSION` in `sw.js`. That is what offers him the update.
 3. `node tools/release-check.js` and `python3 tests/app_test.py` (needs Playwright with Chromium; run in Safari's engine too when you can get it). Both must pass.
-4. Push to `main`, then check that the Pages deployment for that commit succeeded.
+4. Get it onto `main` (from a thread: a pull request you merge once the checks pass), then check that the Pages deployment for that commit succeeded.
 5. Tell him: close the app, open it again, tap **Use it now**. Say what you couldn't test on a real iPad.
 
 ## Where things are
