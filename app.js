@@ -59,7 +59,7 @@
   function clean(s) {
     if (!s || typeof s !== 'object' || typeof s.text !== 'string') return null;
     const shapes = {}; Object.entries(s.shapes || {}).slice(0, 80).forEach(([k, f]) => { if (typeof f === 'string' && /^[x\d]{6}$/i.test(f)) f = [...f].map(x => /x/i.test(x) ? -1 : +x); if (M.isChord(k) && Array.isArray(f) && f.length === 6 && f.every(x => Number.isInteger(x) && x >= -1 && x < 25)) shapes[k] = f; });
-    return { id: str(s.id, 80) || uid(), title: str(s.title, 200).trim() || 'Untitled', artist: str(s.artist, 200).trim(), key: /^[A-G][#b]?m?$/.test(s.key) ? s.key : '', capo: Math.round(num(s.capo, 0, 11)), length: num(s.length, 0, 3600), tempo: Math.round(num(s.tempo, 0, 400)), tr: Math.round(num(s.tr, -11, 11)), fav: !!s.fav, lists: Array.isArray(s.lists) ? s.lists.map(x => str(x, 60).trim()).filter(Boolean).slice(0, 30) : [], notes: str(s.notes, 20000), shapes, text: s.text.slice(0, 200000), played: num(s.played, 0, 4e12), updated: num(s.updated, 0, 4e12) || Date.now() };
+    return { id: str(s.id, 80) || uid(), title: str(s.title, 200).trim() || 'Untitled', artist: str(s.artist, 200).trim(), key: /^[A-G][#b]?m?$/.test(s.key) ? s.key : '', capo: Math.round(num(s.capo, 0, 11)), length: num(s.length, 0, 3600), tempo: Math.round(num(s.tempo, 0, 400)), intro: s.intro === null || s.intro === undefined || s.intro === '' ? null : num(s.intro, 0, 300), tr: Math.round(num(s.tr, -11, 11)), fav: !!s.fav, lists: Array.isArray(s.lists) ? s.lists.map(x => str(x, 60).trim()).filter(Boolean).slice(0, 30) : [], notes: str(s.notes, 20000), shapes, text: s.text.slice(0, 200000), played: num(s.played, 0, 4e12), updated: num(s.updated, 0, 4e12) || Date.now() };
   }
   function fromText(t, name) { const h = M.readHeader(t), x = M.readShapes(h.text); return clean({ title: h.title || name, artist: h.artist, key: h.key, capo: h.capo || x.capo || 0, tempo: h.tempo, shapes: x.shapes, text: x.text }); }
   /* a copied song block, with or without other text around it; null when it's ordinary text */
@@ -138,6 +138,7 @@
   }
 
   /* ---------- reader ---------- */
+  let intro = null, lead0 = 0, rec = null;
   let cur = null, P = null, tr = 0, len = 180, guess = false, rate = 1, t = 0, on = false, last = 0, map = null, wake = null, size = setting('size') || (innerWidth <= 560 ? 19 : 23), tabs = setting('tabs') !== false;
   const css = () => document.documentElement.style.setProperty('--size', size + 'px');
   function theme(v) { const d = v || (document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); document.documentElement.dataset.theme = d; setting('theme', d); document.querySelector('meta[name=theme-color]').content = d === 'dark' ? '#171e28' : '#ffffff'; }
@@ -146,6 +147,7 @@
   function openSong(s) {
     cur = s; P = M.parse(s.text); tr = s.tr || 0; rate = 1; t = 0; on = false; guess = !s.length;
     if (guess) { let w = 14; P.forEach(x => x.b.forEach(b => { w += (b.k === 'ly' ? 4.2 : b.k === 'ch' ? 5 : 0) * b.rep * x.rep; })); len = clamp(Math.round(w / 5) * 5, 100, 420); } else len = s.length;
+    intro = typeof s.intro === 'number' ? s.intro : null; rec = null;
     $('list').hidden = true; $('read').hidden = false; $('ttl').textContent = s.title; starry(); draw(); $('pg').scrollTop = 0;
     s.played = Date.now(); put([s]);
   }
@@ -177,7 +179,7 @@
           d = el('div', 'tab'); d.dataset.w = Math.max(...b.rows.map(q => q.t.length));
           b.rows.forEach((q, i) => { if (i) d.append('\n'); if (!q.c) { d.append(q.t); return; } let p = 0; q.c.forEach(c => { if (c.at > p) d.append(' '.repeat(c.at - p)); const n = c.c ? tp(c.c) : c.x; d.append(mark(c)); p = Math.max(p, c.at) + n.length; }); });
         }
-        d.dataset.rep = b.rep * s.rep; if (b.gap) d.classList.add('gap'); x.append(d);
+        d.dataset.rep = b.rep * s.rep; if (b.gap) d.classList.add('gap'); if (b.k === 'ly' && b.ch.length) d.dataset.sung = 1; x.append(d);
       });
       r.append(x);
     });
@@ -205,13 +207,22 @@
   const lead = v => { document.documentElement.style.setProperty('--lead', v + 'em'); return v; };
   let air = lead(setting('air') || .8);
   function fit() { css(); hang(); const w = $('song').clientWidth - (innerWidth <= 560 ? 32 : 56); document.querySelectorAll('.tab').forEach(d => { d.style.fontSize = clamp(w / (d.dataset.w * .604), 10.5, size * .78) + 'px'; }); map = null; }
-  /* time to position: a line marked "2x" is given twice the time */
-  function build() { const o = $('song').getBoundingClientRect().top; let T = 0; map = [[0, 0]]; document.querySelectorAll('#song .ln,#song .tab').forEach(d => { const q = d.getBoundingClientRect(), a = q.top - o, b = q.bottom - o; if (map.length > 1) T += (a - map[map.length - 1][1]) * .35; map.push([T, a]); T += q.height * d.dataset.rep * (d.classList.contains('tab') ? .6 : 1); map.push([T, b]); }); if (T <= 0) { map = [[0, 0], [1, 1]]; } }
+  /* Seconds to position. What comes before the first sung line takes the intro's time, and the rest shares what is left.
+     A line marked "2x" gets twice the time. */
+  function build() {
+    const o = $('song').getBoundingClientRect().top, L = [...document.querySelectorAll('#song .ln,#song .tab')], first = Math.max(0, L.findIndex(d => d.dataset.sung));
+    let T = 0, Ta = 0, m = [[0, 0]], at = 1;
+    L.forEach((d, i) => { const q = d.getBoundingClientRect(), a = q.top - o, b = q.bottom - o; if (m.length > 1) T += Math.max(0, a - m[m.length - 1][1]) * .35; m.push([T, a]); if (i === first) { Ta = T; at = m.length - 1; } T += q.height * d.dataset.rep * (d.classList.contains('tab') ? .6 : 1); m.push([T, b]); });
+    lead0 = intro !== null ? Math.min(intro, len * .8) : Math.min(Math.max(8, T ? len * Ta / T : 0), len * .4);
+    const rest = T - Ta || 1; map = m.map(([w, y], i) => [i < at ? (Ta ? w / Ta * lead0 : 0) : lead0 + (w - Ta) / rest * (len - lead0), y]);
+    if (map.length < 2) map = [[0, 0], [len, 1]];
+  }
   const walk = (v, a, b) => { let i = 1; while (i < map.length - 1 && map[i][a] < v) i++; const p = map[i - 1], q = map[i], d = q[a] - p[a]; return d ? p[b] + (q[b] - p[b]) * clamp((v - p[a]) / d, 0, 1) : q[b]; };
-  function ui() { $('fill').style.width = t / len * 100 + '%'; if (performance.now() > hush) $('tm').textContent = fm(t) + ' / ' + (guess ? '~' : '') + fm(len); $('play').textContent = on ? 'Pause' : t >= len ? 'Again' : 'Play'; }
+  function ui() { $('fill').style.width = t / len * 100 + '%'; if (performance.now() > hush) $('tm').textContent = on && t < lead0 ? 'Intro ' + fm(Math.ceil(lead0 - t)) : fm(t) + ' / ' + (guess ? '~' : '') + fm(len); $('sing').hidden = !(on && (t < lead0 || (intro === null && t < 60))); $('play').textContent = on ? 'Pause' : t >= len ? 'Again' : 'Play'; }
   let hush = 0;
-  function place() { if (!map) build(); const end = map[map.length - 1][0]; $('pg').scrollTop = Math.max(0, walk(t / len * end, 0, 1) - $('pg').clientHeight * .33); ui(); }
-  function sync() { if (!map) build(); const top = $('pg').scrollTop, off = $('pg').clientHeight * .33; t = top < 2 ? 0 : clamp(walk(top + off, 1, 0) / map[map.length - 1][0] * len, 0, len); ui(); }
+  const EYE = .5; // the page waits until the line being sung reaches the middle of the screen
+  function place() { if (!map) build(); $('pg').scrollTop = Math.max(0, walk(t, 0, 1) - $('pg').clientHeight * EYE); ui(); }
+  function sync() { if (!map) build(); const top = $('pg').scrollTop, off = $('pg').clientHeight * EYE; t = top < 2 ? 0 : clamp(walk(top + off, 1, 0), 0, len); ui(); }
   function tick(n) { if (!on) return; t = Math.min(len, t + Math.min(.25, (n - last) / 1000) * rate); last = n; if (t >= len) stop(); place(); if (on) requestAnimationFrame(tick); }
   async function awake(y) { try { if (y && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!y && wake) { await wake.release(); wake = null; } } catch (e) { wake = null; } }
   const stop = () => { on = false; ui(); };
@@ -220,6 +231,7 @@
   $('pg').addEventListener('scroll', () => { if (!on && performance.now() - hand < 1500) { hand = Math.max(hand, performance.now() - 1000); sync(); } }, { passive: true });
   $('bar').onclick = e => { const q = $('bar').getBoundingClientRect(); t = clamp((e.clientX - q.left) / q.width, 0, 1) * len; place(); };
   $('play').onclick = toggle; const sp = d => { rate = clamp(+(rate + d).toFixed(2), .4, 2); hush = performance.now() + 1200; $('tm').textContent = 'Speed ' + Math.round(rate * 100) + '%'; setTimeout(ui, 1250); }; $('slow').onclick = () => sp(-.05); $('fast').onclick = () => sp(.05);
+  $('sing').onclick = () => { intro = Math.round(t * 10) / 10; map = null; place(); keep(); hush = performance.now() + 1600; $('tm').textContent = 'Intro saved'; };
   $('back').onclick = () => { location.hash = ''; }; $('star').onclick = () => fav(cur);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (on) stop(); } else if (cur) awake(true); });
   document.addEventListener('keydown', e => { if (!cur || !$('edit').hidden || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) return; if (e.key === ' ') { e.preventDefault(); toggle(); } if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); stop(); $('pg').scrollTop += (e.key === 'PageDown' ? .8 : -.8) * $('pg').clientHeight; sync(); } if (e.key === 'Escape') { shut(); shutSheet(); } });
@@ -247,18 +259,26 @@
   $('song').onclick = e => { const c = e.target.closest('button.c'); if (c) peek(c); else if (sel) shut(); else toggle(); };
 
   /* ---------- side panels ---------- */
-  let keepT; const keep = () => { cur.tr = tr; if (!guess) cur.length = len; cur.updated = Date.now(); clearTimeout(keepT); const s = cur; keepT = setTimeout(() => put([s], true), 400); };
+  let keepT; const keep = () => { cur.tr = tr; if (!guess) cur.length = len; cur.intro = intro; cur.updated = Date.now(); clearTimeout(keepT); const s = cur; keepT = setTimeout(() => put([s], true), 400); };
   const step = (s, n, val, dn, up) => { const r = el('div', 'row'), d = el('div'), a = el('button', '', '−'), b = el('button', '', '+'), o = el('output', '', val()); a.setAttribute('aria-label', n + ' down'); b.setAttribute('aria-label', n + ' up'); a.onclick = () => { dn(); o.textContent = val(); }; b.onclick = () => { up(); o.textContent = val(); }; d.append(a, o, b); r.append(el('span', '', n), d); s.append(r); return o; };
   const onoff = (s, n, val, fn) => { const r = el('div', 'row'), b = el('button', '', val() ? 'Turn off' : 'Turn on'); b.onclick = () => { fn(); b.textContent = val() ? 'Turn off' : 'Turn on'; }; r.append(el('span', '', n), b); s.append(r); };
   $('bV').onclick = () => swap('View', s => {
     const z = d => { size = setting('size', clamp(size + d, 13, 44)); fit(); shut(); place(); }; step(s, 'Text size', () => size, () => z(-2), () => z(2));
     const a = d => { air = setting('air', lead(clamp(+(air + d).toFixed(1), .2, 1.6))); map = null; shut(); place(); }; step(s, 'Line spacing', () => Math.round(air * 10), () => a(-.2), () => a(.2));
     const k = d => { tr = tr + d; if (tr > 11 || tr < -11) tr = 0; draw(); keep(); }; step(s, 'Transpose', () => (tr > 0 ? '+' : '') + tr, () => k(-1), () => k(1));
-    const l = d => { const p = t / len; len = clamp(len + d, 30, 1200); t = p * len; guess = false; place(); keep(); }; const lo = step(s, 'Song length', () => (guess ? '~' : '') + fm(len), () => l(-5), () => l(5));
-    let t0 = 0; const r = el('div', 'row'), b = el('button', '', 'Start'); b.onclick = () => { if (!t0) { t0 = Date.now(); b.textContent = 'Stop at the end'; toast('Start the recording now. Come back here and tap Stop when it ends.'); } else { const n = (Date.now() - t0) / 1000; t0 = 0; b.textContent = 'Start'; if (n < 30) { toast('That was under 30 seconds, so I kept the old length.'); return; } len = Math.round(n); guess = false; t = 0; lo.textContent = fm(len); place(); keep(); } }; r.append(el('span', '', 'Time a recording'), b); s.append(r);
+    const l = d => { const p = t / len; len = clamp(len + d, 30, 1200); t = p * len; guess = false; map = null; place(); keep(); }; const lo = step(s, 'Song length', () => (guess ? '~' : '') + fm(len), () => l(-5), () => l(5));
+    if (!map) build(); const v = d => { intro = clamp(Math.round((intro === null ? lead0 : intro) + d), 0, 300); map = null; place(); keep(); }; const io = step(s, 'Intro before singing', () => (intro === null ? '~' : '') + fm(intro === null ? lead0 : intro), () => v(-1), () => v(1));
+    const r = el('div', 'row'), b = el('button'), name = () => { b.textContent = !rec ? 'Start' : rec.sung === null ? 'Singing starts' : 'Song ends'; }; name();
+    b.onclick = () => {
+      const n = rec ? (Date.now() - rec.t0) / 1000 : 0;
+      if (!rec) { rec = { t0: Date.now(), sung: null }; stop(); toast('Start the recording now. Tap again when the singing starts, then once more when the song ends.'); }
+      else if (rec.sung === null) rec.sung = n;
+      else { const g = rec.sung; rec = null; if (n < 30) toast('That was under 30 seconds, so I kept the old times.'); else { len = Math.round(n); intro = Math.round(g * 10) / 10; guess = false; t = 0; map = null; lo.textContent = fm(len); io.textContent = fm(intro); place(); keep(); toast('Saved: singing starts at ' + fm(intro) + ', song ends at ' + fm(len) + '.'); } }
+      name();
+    }; r.append(el('span', '', 'Time a recording'), b); s.append(r);
     if (P.some(x => x.b.some(q => q.k === 'tab'))) onoff(s, 'Show tab', () => tabs, () => { tabs = setting('tabs', !tabs); draw(); });
     onoff(s, 'Dark screen', () => document.documentElement.dataset.theme === 'dark', () => theme());
-    if (guess) s.append(el('p', '', ''), el('small', '', 'The length is an estimate. Set it once and it’s remembered for this song.'));
+    if (guess || intro === null) s.append(el('p', '', ''), el('small', '', 'Times marked ~ are estimates. Set them once and they’re remembered for this song.'));
     if (tr && P.some(x => x.b.some(q => q.k === 'tab'))) s.append(el('p', '', ''), el('small', '', 'Tab stays in the original key. Only the chords are transposed.'));
     stack(s, [['Edit this song', () => { shutSheet(); stop(); editor(cur); }]]);
   });
