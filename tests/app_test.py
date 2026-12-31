@@ -23,7 +23,7 @@ try:
             g.click('#play'); g.clock.run_for(6000); check(f'{w}: the page waits during the intro', top() == 0 and 'Intro' in g.inner_text('#tm'), g.inner_text('#tm'))
             g.clock.run_for(150000); check(f'{w}: it finishes with the song', g.inner_text('#play') == 'Again')
             g.locator('#song button.c').last.scroll_into_view_if_needed(); g.locator('#song button.c').last.click(); check(f'{w}: tapping a chord shows its shape', g.locator('#pop svg').count() == 1)
-            g.click('#bV'); g.click('[aria-label="Transpose up"]'); g.click('[aria-label="Line spacing up"]'); g.click('#sheet .top button'); g.clock.run_for(600); check(f'{w}: still clear after transposing', g.evaluate(FAULTS) == [])
+            g.click('#bV'); g.click('[aria-label="Transpose the chords up"]'); g.click('[aria-label="Line spacing up"]'); g.click('#sheet .top button'); g.clock.run_for(600); check(f'{w}: still clear after transposing', g.evaluate(FAULTS) == [])
             g.click('#back'); check(f'{w}: no errors', errs == [], errs[:2]); c.close()
         c = b.new_context(viewport={'width': 834, 'height': 1194}, accept_downloads=True); g = c.new_page(); g.goto(URL); g.wait_for_selector('html[data-ready]')
         g.set_input_files('#file', {'name': 'songs.json', 'mimeType': 'application/json', 'buffer': block.encode()}); g.wait_for_selector('#rows li'); g.click('#more')

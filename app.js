@@ -184,7 +184,9 @@
       r.append(x);
     });
     const sound = cur.key ? M.transpose(cur.key, tr + (cur.capo || 0), cur.key) : '';
-    $('meta').textContent = [cur.capo ? 'Capo ' + cur.capo : '', sound && 'Key ' + sound, cur.artist].filter(Boolean).join(' · '); fit(); place();
+    $('bC').textContent = cur.capo ? 'Capo ' + cur.capo : 'No capo';
+    $('meta').textContent = [sound && 'Key ' + sound, cur.artist].filter(Boolean).join(' · ');
+    if (cur.capo) $('meta').prepend(el('span', 'slim', 'Capo ' + cur.capo + ($('meta').textContent ? ' · ' : ''))); fit(); place();
   }
   /* Chords hang over the words after them. Room is made only where two chords would meet. */
   function hang() {
@@ -262,10 +264,19 @@
   let keepT; const keep = () => { cur.tr = tr; if (!guess) cur.length = len; cur.intro = intro; cur.updated = Date.now(); clearTimeout(keepT); const s = cur; keepT = setTimeout(() => put([s], true), 400); };
   const step = (s, n, val, dn, up) => { const r = el('div', 'row'), d = el('div'), a = el('button', '', '−'), b = el('button', '', '+'), o = el('output', '', val()); a.setAttribute('aria-label', n + ' down'); b.setAttribute('aria-label', n + ' up'); a.onclick = () => { dn(); o.textContent = val(); }; b.onclick = () => { up(); o.textContent = val(); }; d.append(a, o, b); r.append(el('span', '', n), d); s.append(r); return o; };
   const onoff = (s, n, val, fn) => { const r = el('div', 'row'), b = el('button', '', val() ? 'Turn off' : 'Turn on'); b.onclick = () => { fn(); b.textContent = val() ? 'Turn off' : 'Turn on'; }; r.append(el('span', '', n), b); s.append(r); };
-  $('bV').onclick = () => swap('View', s => {
+  /* what the capo does to this song, in one sentence */
+  function hears() {
+    const k = cur.key || M.chordsOf(P)[0]; if (!k) return 'Transpose changes the chord names. The capo doesn’t.';
+    const play = M.transpose(k, tr, k), out = M.transpose(k, tr + cur.capo, k), what = cur.key ? 'You play in ' + play : 'The first chord is ' + play;
+    return cur.capo ? what + '. With the capo on fret ' + cur.capo + ', it sounds as ' + out + '.' : what + '. With no capo, that is also how it sounds.';
+  }
+  const view = () => swap('View', s => {
+    s.append(el('h3', '', 'Key and capo')); const say = el('p'), told = () => { say.textContent = hears(); };
+    const k = d => { tr = tr + d; if (tr > 11 || tr < -11) tr = 0; draw(); keep(); told(); }; step(s, 'Transpose the chords', () => (tr > 0 ? '+' : '') + tr, () => k(-1), () => k(1));
+    const q = d => { cur.capo = clamp(cur.capo + d, 0, 11); draw(); keep(); told(); }; step(s, 'Capo', () => cur.capo ? 'Fret ' + cur.capo : 'None', () => q(-1), () => q(1));
+    told(); s.append(say, el('small', '', 'Both are saved with this song. Moving the capo changes the sound, not the chords you play.'), el('h3', '', 'Page and scroll'));
     const z = d => { size = setting('size', clamp(size + d, 13, 44)); fit(); shut(); place(); }; step(s, 'Text size', () => size, () => z(-2), () => z(2));
     const a = d => { air = setting('air', lead(clamp(+(air + d).toFixed(1), .2, 1.6))); map = null; shut(); place(); }; step(s, 'Line spacing', () => Math.round(air * 10), () => a(-.2), () => a(.2));
-    const k = d => { tr = tr + d; if (tr > 11 || tr < -11) tr = 0; draw(); keep(); }; step(s, 'Transpose', () => (tr > 0 ? '+' : '') + tr, () => k(-1), () => k(1));
     const l = d => { const p = t / len; len = clamp(len + d, 30, 1200); t = p * len; guess = false; map = null; place(); keep(); }; const lo = step(s, 'Song length', () => (guess ? '~' : '') + fm(len), () => l(-5), () => l(5));
     if (!map) build(); const v = d => { intro = clamp(Math.round((intro === null ? lead0 : intro) + d), 0, 300); map = null; place(); keep(); }; const io = step(s, 'Intro before singing', () => (intro === null ? '~' : '') + fm(intro === null ? lead0 : intro), () => v(-1), () => v(1));
     const r = el('div', 'row'), b = el('button'), name = () => { b.textContent = !rec ? 'Start' : rec.sung === null ? 'Singing starts' : 'Song ends'; }; name();
@@ -282,6 +293,7 @@
     if (tr && P.some(x => x.b.some(q => q.k === 'tab'))) s.append(el('p', '', ''), el('small', '', 'Tab stays in the original key. Only the chords are transposed.'));
     stack(s, [['Edit this song', () => { shutSheet(); stop(); editor(cur); }]]);
   });
+  $('bV').onclick = $('bC').onclick = view;
   $('bN').onclick = () => swap('Notes', s => {
     if (cur.notes) { s.append(el('h3', '', 'Your notes')); const p = el('p'); cur.notes.split(/(https?:\/\/[^\s<>"]+)/).forEach((x, i) => { if (i % 2) { const a = el('a', '', x.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)); a.href = x; a.target = '_blank'; a.rel = 'noopener'; p.append(a); } else p.append(x); }); s.append(p); }
     if (cur.tempo) s.append(el('h3', '', 'Tempo'), el('p', '', cur.tempo + ' beats per minute'));
